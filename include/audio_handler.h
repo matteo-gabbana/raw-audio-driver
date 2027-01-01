@@ -4,7 +4,7 @@
 #include "notes.h"
 
 #define SAMPLE_RATE 44100
-#define AMPLITUDE 10000 // interval [-32768, 32767], but these volumes may be too high
+#define AMPLITUDE 20000 // interval [-32768, 32767], but these volumes may be too high
 
 void pause(double duration);
 

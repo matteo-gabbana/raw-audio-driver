@@ -3,19 +3,27 @@
 #include <stdio.h>
 #include <stdint.h>
 
-#define SAMPLE_RATE 44100 // la
-#define AMPLITUDE 20000 // interval [-32768, 32767], but these volumes may be too high
-#define FREQUENCY 440 // hertz
+#include "notes.h"
+
+#define SAMPLE_RATE 44100
+#define AMPLITUDE 25000 // interval [-32768, 32767], but these volumes may be too high
 
 // ./build/main | aplay -f S16_LE -r 44100
 
-int main(void) {
+void pause(int pause_samples, int silence) {
 
-    int duration = 2; // seconds
-    int total_samples = SAMPLE_RATE * duration;
-    int period = SAMPLE_RATE / FREQUENCY;
+    for (int i=0; i<pause_samples; i++) {
+        fwrite(&silence, sizeof (int16_t), 1, stdout);
+    }
+}
 
-    // extremely simple no-phase implementation
+// extremely simple no-phase implementation
+// can generate "pops" in case of a frequency change
+// for the human ear it is less grainy than v3
+void play_square_wave(int total_samples, double frequency) {
+
+    int period = SAMPLE_RATE / frequency;
+
     for (int i=0; i<total_samples; i++) {
 
         int16_t sample = 0; // 16 bits = 2 bytes
@@ -28,10 +36,13 @@ int main(void) {
 
         fwrite(&sample, sizeof (int16_t), 1, stdout);
     }
+}
 
-    // more precise with rational numbers
+// more precise with rational numbers
+void play_sinusoidal_wave(int total_samples, double frequency) {
+
     double phase = 0.0;
-    double phase_increment = (double) FREQUENCY / SAMPLE_RATE;
+    double phase_increment = (double) frequency / SAMPLE_RATE;
 
     for (int i=0; i<total_samples; i++) {
 
@@ -47,10 +58,15 @@ int main(void) {
 
         fwrite(&sample, sizeof (int16_t), 1, stdout);
     }
+}
 
-    // "under the hood" technique without using decimal numbers
+// "under the hood" technique without using decimal numbers
+// standard technique for embedded systems, it requires much fewer operations and computations (compared to v1)
+// extremely more precise and continue, even in case of a frequency change
+void play_standard_audio_output(int total_samples, double frequency) {
+
     uint32_t bit_phase = 0;
-    uint32_t bit_phase_increment = (uint32_t) ((double) FREQUENCY / SAMPLE_RATE * 4294967296.0);
+    uint32_t bit_phase_increment = (uint32_t) ((double) frequency / SAMPLE_RATE * 4294967296.0);
 
     for (int i=0; i<total_samples; i++) {
 
@@ -59,6 +75,35 @@ int main(void) {
         bit_phase += bit_phase_increment;
 
         fwrite(&sample, sizeof (int16_t), 1, stdout);
+    }
+}
+
+int main(void) {
+
+    double duration = 0.5; // seconds
+    int total_samples = SAMPLE_RATE * duration;
+
+    // double frequency = 0.0; // corresponds to do re mi fa sol la si...
+
+    int pause_samples = (int) (SAMPLE_RATE * duration);
+    int16_t silence = 0;
+
+    // play_square_wave(total_samples, DO);
+
+    // pause(pause_samples, silence);
+
+    // play_sinusoidal_wave(total_samples, DO);
+
+    // pause(pause_samples, silence);
+
+    // play_standard_audio_output(total_samples, DO);
+
+    double notes[7] = {DO, RE, MI, FA, SOL, LA, SI};
+    for (int i=0; i<7; i++) {
+        play_sinusoidal_wave(total_samples, notes[i]);
+    }
+    for (int i=5; i>=0; i--) {
+        play_sinusoidal_wave(total_samples, notes[i]);
     }
 
     return 0;

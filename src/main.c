@@ -1,109 +1,107 @@
-#include <math.h>
-
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
-#include "notes.h"
+#include "audio_handler.h"
 
-#define SAMPLE_RATE 44100
-#define AMPLITUDE 25000 // interval [-32768, 32767], but these volumes may be too high
+static void print_menu(void) {
 
-// ./build/main | aplay -f S16_LE -r 44100
-
-void pause(int pause_samples, int silence) {
-
-    for (int i=0; i<pause_samples; i++) {
-        fwrite(&silence, sizeof (int16_t), 1, stdout);
-    }
-}
-
-// extremely simple no-phase implementation
-// can generate "pops" in case of a frequency change
-// for the human ear it is less grainy than v3
-void play_square_wave(int total_samples, double frequency) {
-
-    int period = SAMPLE_RATE / frequency;
-
-    for (int i=0; i<total_samples; i++) {
-
-        int16_t sample = 0; // 16 bits = 2 bytes
-
-        if (i % period < ((int) period / 2)) {
-            sample += AMPLITUDE;
-        } else {
-            sample -= AMPLITUDE;
-        }
-
-        fwrite(&sample, sizeof (int16_t), 1, stdout);
-    }
-}
-
-// more precise with rational numbers
-void play_sinusoidal_wave(int total_samples, double frequency) {
-
-    double phase = 0.0;
-    double phase_increment = (double) frequency / SAMPLE_RATE;
-
-    for (int i=0; i<total_samples; i++) {
-
-        // wave height [-1, 1]
-        double sample_f = sin(phase * 2.0 * M_PI);
-        int16_t sample = (int16_t) (sample_f * AMPLITUDE);
-
-        phase += phase_increment;
-        // after a whole period, restart
-        if (phase >= 1.0) {
-            phase -= 1.0;
-        }
-
-        fwrite(&sample, sizeof (int16_t), 1, stdout);
-    }
-}
-
-// "under the hood" technique without using decimal numbers
-// standard technique for embedded systems, it requires much fewer operations and computations (compared to v1)
-// extremely more precise and continue, even in case of a frequency change
-void play_standard_audio_output(int total_samples, double frequency) {
-
-    uint32_t bit_phase = 0;
-    uint32_t bit_phase_increment = (uint32_t) ((double) frequency / SAMPLE_RATE * 4294967296.0);
-
-    for (int i=0; i<total_samples; i++) {
-
-        uint32_t msb = bit_phase >> 31; // 0 = first half, 1 = second half
-        int16_t sample = (msb == 0) ? AMPLITUDE : -AMPLITUDE;
-        bit_phase += bit_phase_increment;
-
-        fwrite(&sample, sizeof (int16_t), 1, stdout);
-    }
+    fprintf(stderr, "\n\n=====================================================\n");
+    fprintf(stderr, "                PRO SAMPLER EXTREME\n");
+    fprintf(stderr, "=====================================================");
+    fprintf(stderr, "\nV1: square wave, V2: sinusoidal wave, V3: standard audio output\n");
+    fprintf(stderr, "\nuse the command {V[1, 2, 3] note_duration [note1] ... [note10]} to play a melody");
+    fprintf(stderr, "\nnotes = DO, RE, MI, FA, SOL, LA, SI");
+    fprintf(stderr, "\nnote duration must be between 0.1 and 5 seconds!");
+    fprintf(stderr, "\nexit: quit the sampler\n\n");
 }
 
 int main(void) {
 
-    double duration = 0.5; // seconds
-    int total_samples = SAMPLE_RATE * duration;
+    int quit = 0;
+    int unvalid_command = 0;
 
-    // double frequency = 0.0; // corresponds to do re mi fa sol la si...
+    char buffer[64];
+    char version[5];
+    double duration;
+    char notes[10][4];
 
-    int pause_samples = (int) (SAMPLE_RATE * duration);
-    int16_t silence = 0;
+    while (quit == 0) {
 
-    // play_square_wave(total_samples, DO);
+        print_menu();
 
-    // pause(pause_samples, silence);
+        if (unvalid_command != 0) {
+            fprintf(stderr, "Unvalid command!\n");
+            unvalid_command = 0;
+        }
 
-    // play_sinusoidal_wave(total_samples, DO);
+        fprintf(stderr, "> "); 
+        fflush(stderr);
 
-    // pause(pause_samples, silence);
+        if (fgets(buffer, sizeof (buffer), stdin) != NULL) {
 
-    // play_standard_audio_output(total_samples, DO);
+            int args = sscanf(buffer, "%4s %lf %3s %3s %3s %3s %3s %3s %3s %3s %3s %3s", 
+                            version, &duration, 
+                            notes[0], notes[1], notes[2], notes[3], notes[4], notes[5], notes[6], notes[7], notes[8], notes[9]);
 
-    double notes[7] = {DO, RE, MI, FA, SOL, LA, SI};
-    for (int i=0; i<7; i++) {
-        play_sinusoidal_wave(total_samples, notes[i]);
-    }
-    for (int i=5; i>=0; i--) {
-        play_sinusoidal_wave(total_samples, notes[i]);
+            if (args == 1) {
+
+                if (strcmp(version, "exit") == 0) {
+                    quit = 1;
+                    continue;
+                }
+                unvalid_command = 1;
+                continue;
+            }
+
+            if (args >= 3) {
+
+                if (duration < 0.1 || duration > 5.0) {
+                    unvalid_command = 1;
+                    continue;
+                }
+
+                int notes_number = args - 2; // args - version - duration
+
+                int appears_unvalid_note = 0;
+                for (int i=0; i<notes_number && appears_unvalid_note == 0; i++) {
+                    double frequency = get_note_frequency(notes[i]);
+                    if (frequency < 0) {
+                        fprintf(stderr, "Unvalid note: %s\n", notes[i]);
+                        appears_unvalid_note++;
+                    }
+                }
+
+                if (appears_unvalid_note == 0) {
+
+                    if (strcmp(version, "V1") == 0) {
+                        for (int i=0; i<notes_number; i++) {
+                            double frequency = get_note_frequency(notes[i]);
+                            play_square_wave(frequency, duration);
+                        }
+
+                    } else if (strcmp(version, "V2") == 0) {
+                        for (int i=0; i<notes_number; i++) {
+                            double frequency = get_note_frequency(notes[i]);
+                            play_sinusoidal_wave(frequency, duration);
+                        }
+
+                    } else if (strcmp(version, "V3") == 0) {
+                        for (int i=0; i<notes_number; i++) {
+                            double frequency = get_note_frequency(notes[i]);
+                            play_standard_audio_output(frequency, duration);
+                        }
+                    }
+                    fflush(stdout);
+                    continue;
+                }
+                continue;
+            }
+            unvalid_command = 1;
+        } else {
+            quit = 1;
+        }
     }
 
     return 0;
